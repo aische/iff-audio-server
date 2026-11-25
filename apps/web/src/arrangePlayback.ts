@@ -1,4 +1,4 @@
-import { trackStreamUrl } from "./api";
+import { trackFileUrl, trackStreamUrl } from "./api";
 
 /**
  * Per-clip playback for the arrange view. The transport (schedule, seeking,
@@ -251,7 +251,7 @@ function createPreciseEngine(ctx: AudioContext): PlaybackEngine {
     }
     const abort = new AbortController();
     const promise = (async () => {
-      const res = await fetch(trackStreamUrl(trackId), {
+      const res = await fetch(trackFileUrl(trackId), {
         credentials: "include",
         signal: abort.signal,
       });

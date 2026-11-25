@@ -8,7 +8,7 @@ MP3s live in a flat folder configured by `LIBRARY_PATH`. A sync CLI upserts trac
 
 - Node.js 20+ and npm
 - Docker (for local Postgres)
-- `ffmpeg` on `PATH` (used by `sync-library` to compute waveform peaks and durations; e.g. `brew install ffmpeg`)
+- `ffmpeg` on `PATH` (used by `sync-library` to compute waveform peaks and durations, and by the API to remux tracks for playback; e.g. `brew install ffmpeg`)
 
 ## Setup
 
@@ -35,6 +35,7 @@ MP3s live in a flat folder configured by `LIBRARY_PATH`. A sync CLI upserts trac
    | `COOKIE_SECURE`  | API             | `true` behind HTTPS so session cookies are marked Secure                              |
    | `TRUST_PROXY`    | API             | Optional. Defaults on when `COOKIE_SECURE=true` (TLS terminated at Apache/Ingress)    |
    | `COOKIE_PATH`    | API             | Optional. Public API path for the session cookie (default `/`). k3s sets `<base>/api` |
+   | `PLAYBACK_CACHE_PATH` | API        | Optional. Where MP4 remuxes for playback are cached (default: system temp dir)        |
 
    Local defaults:
 
@@ -136,6 +137,7 @@ npm run migrate -w @iff/db
 - Email is stored lowercased; password must be at least 8 characters
 - Sync only considers `*.mp3` files in the top level of `LIBRARY_PATH`
 - Sync decodes new, changed, or not-yet-processed files with `ffmpeg` and stores `duration_seconds` plus an 800-bin overview waveform (`peaks`); a file that fails is logged and retried on the next sync. Without `ffmpeg` the step is skipped with a warning
+- Players stream an MP4 remux of each MP3 (`/tracks/:id/stream`), made with `ffmpeg` on first play and cached in `PLAYBACK_CACHE_PATH`. The audio is copied, not re-encoded; the MP4 frame index makes seeking exact, where browsers seek VBR MP3s only approximately and the sound drifts seconds away from the playhead. If the remux fails the MP3 is served; browsers that can't play MP3 in MP4 (Safari) are given the MP3 directly. Downloads and arrangement "precise" mode use the original MP3
 - Filenames are case-sensitive (as on Linux/k3s)
 
 ## Database

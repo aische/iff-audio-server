@@ -41,6 +41,7 @@ import {
   type ArrangementClip,
 } from "@iff/db";
 import { libraryFilePath, requireLibraryPath } from "./library.js";
+import { playbackCachePath, playbackFile } from "./playbackCache.js";
 import { createSessionStore } from "./sessionStore.js";
 
 const root = path.resolve(
@@ -53,6 +54,7 @@ if (!process.env.DATABASE_URL) throw new Error("DATABASE_URL is required");
 if (!process.env.SESSION_SECRET) throw new Error("SESSION_SECRET is required");
 
 const libraryPath = requireLibraryPath();
+const playbackCacheDir = playbackCachePath();
 
 const corsOrigin = process.env.CORS_ORIGIN?.trim() || undefined;
 const cookieSecure = process.env.COOKIE_SECURE === "true";
@@ -544,7 +546,65 @@ app.get<{ Params: { id: string } }>(
   },
 );
 
-/** Streams the MP3 for playback; `?download=1` makes the browser save it. */
+/** A present track's row and MP3 path, or a 404 already sent. */
+async function trackFile(id: string, reply: FastifyReply) {
+  const [track] = await db
+    .select()
+    .from(tracks)
+    .where(eq(tracks.id, id))
+    .limit(1);
+
+  if (!track || !track.present) {
+    reply.code(404).send({ error: "not found" });
+    return null;
+  }
+
+  let absPath: string;
+  try {
+    absPath = libraryFilePath(libraryPath, track.filename);
+  } catch {
+    reply.code(404).send({ error: "not found" });
+    return null;
+  }
+
+  try {
+    await access(absPath);
+  } catch {
+    reply.code(404).send({ error: "file missing" });
+    return null;
+  }
+
+  return { track, absPath };
+}
+
+/**
+ * The track for <audio> playback: an MP4 remux of the MP3, which browsers
+ * seek exactly (see playbackCache.ts). Falls back to the MP3 if the remux
+ * fails.
+ */
+app.get<{ Params: { id: string } }>(
+  "/tracks/:id/stream",
+  { schema: { params: idParams } },
+  async (request, reply) => {
+    const file = await trackFile(request.params.id, reply);
+    if (!file) return reply;
+
+    try {
+      const m4a = await playbackFile(file.track.id, file.absPath, playbackCacheDir);
+      return reply
+        .type("audio/mp4")
+        .sendFile(path.basename(m4a), path.dirname(m4a));
+    } catch (e) {
+      request.log.warn(
+        { err: e, trackId: file.track.id },
+        "remux for playback failed; serving the MP3",
+      );
+      return reply.type("audio/mpeg").sendFile(path.basename(file.absPath));
+    }
+  },
+);
+
+/** The original MP3 (exact decoding, downloads); `?download=1` makes the browser save it. */
 app.get<{ Params: { id: string }; Querystring: { download?: "1" } }>(
   "/tracks/:id/download",
   {
@@ -557,28 +617,9 @@ app.get<{ Params: { id: string }; Querystring: { download?: "1" } }>(
     },
   },
   async (request, reply) => {
-    const [track] = await db
-      .select()
-      .from(tracks)
-      .where(eq(tracks.id, request.params.id))
-      .limit(1);
-
-    if (!track || !track.present) {
-      return reply.code(404).send({ error: "not found" });
-    }
-
-    let absPath: string;
-    try {
-      absPath = libraryFilePath(libraryPath, track.filename);
-    } catch {
-      return reply.code(404).send({ error: "not found" });
-    }
-
-    try {
-      await access(absPath);
-    } catch {
-      return reply.code(404).send({ error: "file missing" });
-    }
+    const file = await trackFile(request.params.id, reply);
+    if (!file) return reply;
+    const { track, absPath } = file;
 
     reply.header(
       "Content-Disposition",

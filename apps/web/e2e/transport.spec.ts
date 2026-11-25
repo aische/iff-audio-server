@@ -51,6 +51,18 @@ test("scrubbing moves the position and the clock", async ({ page }) => {
   await expectPlaying(page, alpha);
 });
 
+// Browsers seek VBR MP3s approximately (the sound drifts from the playhead);
+// the MP4 remux has a frame index, so seeks are exact.
+test("playback streams the MP4 remux, not the MP3", async ({ page }) => {
+  const stream = page.waitForResponse((res) =>
+    /\/tracks\/[^/]+\/stream$/.test(new URL(res.url()).pathname),
+  );
+  await play(page, alpha);
+  await expectPlaying(page, alpha);
+  const res = await stream;
+  expect(res.headers()["content-type"]).toContain("audio/mp4");
+});
+
 test("switching tracks and stopping from the row", async ({ page }) => {
   await play(page, alpha);
   await expectPlaying(page, alpha);

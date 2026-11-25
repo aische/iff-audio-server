@@ -210,13 +210,35 @@ async function request<T>(
   return data as T;
 }
 
+let mp3InMp4: boolean | undefined;
+
+/** Firefox and Chromium play MP3 audio in an MP4 container; Safari doesn't. */
+function canPlayMp3InMp4() {
+  mp3InMp4 ??=
+    document.createElement("audio").canPlayType('audio/mp4; codecs="mp3"') !==
+    "";
+  return mp3InMp4;
+}
+
+/**
+ * For <audio> elements: an MP4 remux the server makes so that seeking lands
+ * exactly where the playhead says (browsers seek VBR MP3s only approximately).
+ * Browsers that can't play it get the MP3.
+ */
 export function trackStreamUrl(id: string) {
+  return canPlayMp3InMp4()
+    ? `${API_URL}/tracks/${id}/stream`
+    : trackFileUrl(id);
+}
+
+/** The original MP3, for decoding whole (decodeAudioData) or saving. */
+export function trackFileUrl(id: string) {
   return `${API_URL}/tracks/${id}/download`;
 }
 
 /** Link that makes the browser save the MP3 (streamed, with its own progress). */
 export function trackDownloadUrl(id: string) {
-  return `${trackStreamUrl(id)}?download=1`;
+  return `${trackFileUrl(id)}?download=1`;
 }
 
 export const api = {
