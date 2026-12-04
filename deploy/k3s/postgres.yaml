@@ -30,6 +30,9 @@ spec:
       labels:
         app: iff-postgres
     spec:
+      securityContext:
+        runAsUser: 70
+        runAsGroup: 70
       containers:
         - name: postgres
           image: postgres:16-alpine
